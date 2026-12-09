@@ -34,3 +34,6 @@ jobs:
 
       - name: classify-revdep-checks
         run: sh bin/test-classify-revdep-checks.sh
+
+      - name: should-auto-merge
+        run: sh bin/test-should-auto-merge.sh

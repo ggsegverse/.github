@@ -28,6 +28,18 @@ on:
           before a T2 pull request may merge.
         type: boolean
         default: true
+      enable-auto-merge:
+        description: >
+          Let a T0 pull request merge itself once the required status checks pass.
+          RISK_TIERS.md already gives T0 the gate 'merge on green CI'; T1 and T2
+          keep the maintainer's deliberate read and are never auto-merged, whatever
+          this is set to. Off by default.
+
+          This needs branch protection with required status checks on the target
+          branch. Without them GitHub has nothing to wait for and merges at once,
+          which is the opposite of what this is for.
+        type: boolean
+        default: false
 
 name: pr-risk-tier (reusable)
 
@@ -181,3 +193,39 @@ jobs:
           [ "$REQUIRE_REVDEP" = "true" ] || green=1
           gh api "repos/$REPO/pulls/$PR" -q '.body // ""' > body.txt
           sh .ggseg-policy/bin/check-tier-obligations.sh body.txt "$TIER" "$green" "$HEAD_REF"
+
+      - name: Reconcile auto-merge with the tier
+        # Runs even when the gate above failed: a pull request that just became
+        # T2 is exactly the one that must not keep an auto-merge enabled while
+        # it was still T0.
+        if: always() && steps.classify.outputs.tier != ''
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          TIER: ${{ steps.classify.outputs.tier }}
+          ENABLED: ${{ inputs.enable-auto-merge }}
+          IS_FORK: ${{ github.event.pull_request.head.repo.fork }}
+          IS_DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          set -eu
+          # Enabling auto-merge does not merge anything: GitHub holds the pull
+          # request until the required checks pass, so this runs while the rest
+          # of CI is still going and cannot race it.
+          reason=$(sh .ggseg-policy/bin/should-auto-merge.sh \
+              "$TIER" "$ENABLED" "$IS_FORK" "$IS_DRAFT") && action=enable || action=$?
+          case $action in
+            enable)
+              echo "$reason"
+              gh pr merge "$PR" --repo "$REPO" --auto --squash
+              ;;
+            2)
+              echo "$reason"
+              # Harmless when it was never enabled.
+              gh pr merge "$PR" --repo "$REPO" --disable-auto || \
+                echo "nothing to revoke"
+              ;;
+            *)
+              echo "Leaving auto-merge as it is: $reason"
+              ;;
+          esac

@@ -30,16 +30,31 @@ on:
         default: true
       enable-auto-merge:
         description: >
-          Let a T0 pull request merge itself once the required status checks pass.
-          RISK_TIERS.md already gives T0 the gate 'merge on green CI'; T1 and T2
-          keep the maintainer's deliberate read and are never auto-merged, whatever
-          this is set to. Off by default.
+          Let a pull request merge itself once the required status checks pass.
+          Off by default; once on, this workflow owns auto-merge for the repository.
 
-          This needs branch protection with required status checks on the target
-          branch. Without them GitHub has nothing to wait for and merges at once,
-          which is the opposite of what this is for.
+          T0 needs no flag -- RISK_TIERS.md already gives it the gate 'merge on
+          green CI'. T1 and T2 merge only when the merge-flag label is on the pull
+          request, which is how the maintainer's read of the diff is recorded. A
+          pull request from a fork never auto-merges at any tier.
+
+          This needs a required_status_checks rule on the target branch, and
+          'pr-risk-tier / risk-tier' must be one of the required checks, since that
+          is what enforces each tier's other obligations. Without required checks
+          GitHub has nothing to wait for and merges at once, which is the opposite
+          of what this is for.
+
+          To use the flag, the caller stub must also trigger on the 'labeled' and
+          'unlabeled' pull_request types, or applying the label starts no run.
         type: boolean
         default: false
+      automerge-label:
+        description: >
+          Label that records the maintainer's read and authorises a T1 or T2 pull
+          request to merge on green. Removed automatically when new commits are
+          pushed, because the read no longer covers what is there.
+        type: string
+        default: automerge
 
 name: pr-risk-tier (reusable)
 
@@ -194,6 +209,44 @@ jobs:
           gh api "repos/$REPO/pulls/$PR" -q '.body // ""' > body.txt
           sh .ggseg-policy/bin/check-tier-obligations.sh body.txt "$TIER" "$green" "$HEAD_REF"
 
+      - name: Expire the merge flag on a new push
+        # The flag says "I have read this diff". New commits mean it no longer
+        # has. Re-applying it is a second read, which is the point.
+        if: github.event.action == 'synchronize' && inputs.enable-auto-merge
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          LABEL: ${{ inputs.automerge-label }}
+        run: |
+          set -eu
+          if ! gh api "repos/$REPO/issues/$PR/labels" -q '.[].name' |
+              grep -qxF "$LABEL"; then
+            echo "no merge flag to expire"
+            exit 0
+          fi
+          gh api -X DELETE "repos/$REPO/issues/$PR/labels/$LABEL" >/dev/null
+          gh pr comment "$PR" --repo "$REPO" --body \
+            "Removed \`$LABEL\`: new commits landed, so the read it recorded no longer covers this diff. Re-apply it to merge on green."
+          echo "expired the merge flag after a push"
+
+      - name: Read the merge flag
+        id: flag
+        if: always()
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          LABEL: ${{ inputs.automerge-label }}
+        run: |
+          set -eu
+          if gh api "repos/$REPO/issues/$PR/labels" -q '.[].name' |
+              grep -qxF "$LABEL"; then
+            echo "flagged=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "flagged=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Reconcile auto-merge with the tier
         # Runs even when the gate above failed: a pull request that just became
         # T2 is exactly the one that must not keep an auto-merge enabled while
@@ -205,6 +258,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           TIER: ${{ steps.classify.outputs.tier }}
           ENABLED: ${{ inputs.enable-auto-merge }}
+          FLAGGED: ${{ steps.flag.outputs.flagged }}
           IS_FORK: ${{ github.event.pull_request.head.repo.fork }}
           IS_DRAFT: ${{ github.event.pull_request.draft }}
         run: |
@@ -213,7 +267,8 @@ jobs:
           # request until the required checks pass, so this runs while the rest
           # of CI is still going and cannot race it.
           reason=$(sh .ggseg-policy/bin/should-auto-merge.sh \
-              "$TIER" "$ENABLED" "$IS_FORK" "$IS_DRAFT") && action=enable || action=$?
+              "$TIER" "$ENABLED" "$FLAGGED" "$IS_FORK" "$IS_DRAFT") &&
+            action=enable || action=$?
           case $action in
             enable)
               echo "$reason"

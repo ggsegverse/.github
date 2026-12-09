@@ -15,24 +15,8 @@ dev-dependency bumps, pkgdown/vignette prose.
 
 **Gate:** CI green. One correctness reviewer locally. No deliberate re-read needed.
 
-Because that gate is just "CI green", it can be left to GitHub. A package opts in by
-passing `enable-auto-merge: true` to the `pr-risk-tier` caller, and a T0 pull request then
-merges itself when the required status checks pass. It is off by default, it never applies
-above T0 whatever the input says (`bin/should-auto-merge.sh`), and it is skipped for drafts
-and for pull requests from forks — T0 classifies the paths a diff touches, not the person
-who wrote it.
-
-Auto-merge survives a push, so the workflow also **revokes** it when a pull request stops
-being T0: open something T0, let auto-merge be enabled, then add a commit touching
-`DESCRIPTION`, and without that revocation it would merge on green without the read T2
-requires. Reconciliation runs even when the tier gate itself fails, because that is exactly
-the case that needs it.
-
-It requires branch protection with required status checks on the target branch. Without
-them GitHub has nothing to wait for and merges immediately, so opting in on an unprotected
-branch makes things worse rather than better. Do not require a check whose workflow is
-path-filtered (`render-readme`): on a pull request that does not match the filter it never
-reports, and the pull request waits for ever.
+Because that gate is just "CI green", it can be left to GitHub: see **Merging on green**
+below. T0 needs no flag.
 
 ## T1 — green CI plus a deliberate read
 
@@ -64,12 +48,55 @@ commits and version bumps. Removing or weakening a CI check. Anything CRAN sees.
 Individual packages add their own via the workflow's `extra-t2-paths` input — for example an
 atlas registry, or `inst/atlases/`.
 
+## Merging on green
+
+A package may let pull requests merge themselves once the required status checks pass, by
+passing `enable-auto-merge: true` to its `pr-risk-tier` caller. Off by default. Once on,
+that workflow owns auto-merge for the repository: it enables it where it is allowed and
+revokes it everywhere else, rather than leaving a stale one in place.
+
+- **T0** merges on green with no flag. Its gate is already only "CI green".
+- **T1 and T2** merge on green only when the `automerge` label is on the pull request. The
+  label is how your read of the diff is recorded, so the flag removes the *waiting*, not the
+  reading: you read it, you flag it, and you do not have to come back 19 minutes later to
+  press a button once the ecosystem check finishes.
+- **T2's other obligations still apply** and are still machine-checked — a green revdep or
+  ecosystem run on the head SHA, and a written revert path. They fail the `pr-risk-tier`
+  check, so a T2 that has not met them cannot go green and cannot auto-merge. The r-universe
+  soak is a post-merge obligation and is unaffected.
+- **A pull request from a fork never auto-merges, at any tier, flagged or not.** T0
+  classifies the paths a diff touches, not the person who wrote it, and the flag is applied
+  to the pull request rather than written by its author. Fork pull requests get read.
+- **Drafts never auto-merge.**
+
+**A push expires the flag.** When new commits land, the label is removed and a comment says
+why, because the read it recorded no longer covers what is there. Re-applying it is a second
+read, which is the point. Without this the flag would quietly come to mean "I agreed to
+something else" — the same failure as an auto-merge surviving a tier change.
+
+Requirements, both of them easy to get wrong:
+
+- A `required_status_checks` rule must exist on the target branch, and `pr-risk-tier /
+  risk-tier` must be one of the required checks — that check is what enforces the tier
+  obligations. With no required checks GitHub has nothing to wait for and merges at once.
+- Never require a check whose workflow is path-filtered (`render-readme`): on a pull request
+  that does not match the filter it never reports, and the pull request waits for ever.
+- The caller stub must trigger on the `labeled` and `unlabeled` pull_request types as well,
+  or applying the label starts no run and nothing happens.
+
 ## Solo-maintainer note
 
 With no second human, the T1/T2 "deliberate read" is the only human layer there is. Protect it:
 it is worth more than another agent pass. Read the diff cold, not immediately after writing it —
 a different day, or at minimum after the agents have reported, so you're reading code rather
 than remembering intentions.
+
+The `automerge` flag does not spend that layer, it records it: flagging *is* the act of having
+read the diff, and nothing above T0 merges without it. What it buys back is the second trip —
+you are not kept waiting on an 18-minute ecosystem check to press a button you have already
+decided to press. If you ever find yourself flagging a pull request you have not read, the
+flag has become a formality and the layer is gone; that is the thing to watch for, not the
+automation itself.
 
 ## Overriding
 

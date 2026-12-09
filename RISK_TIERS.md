@@ -15,6 +15,25 @@ dev-dependency bumps, pkgdown/vignette prose.
 
 **Gate:** CI green. One correctness reviewer locally. No deliberate re-read needed.
 
+Because that gate is just "CI green", it can be left to GitHub. A package opts in by
+passing `enable-auto-merge: true` to the `pr-risk-tier` caller, and a T0 pull request then
+merges itself when the required status checks pass. It is off by default, it never applies
+above T0 whatever the input says (`bin/should-auto-merge.sh`), and it is skipped for drafts
+and for pull requests from forks — T0 classifies the paths a diff touches, not the person
+who wrote it.
+
+Auto-merge survives a push, so the workflow also **revokes** it when a pull request stops
+being T0: open something T0, let auto-merge be enabled, then add a commit touching
+`DESCRIPTION`, and without that revocation it would merge on green without the read T2
+requires. Reconciliation runs even when the tier gate itself fails, because that is exactly
+the case that needs it.
+
+It requires branch protection with required status checks on the target branch. Without
+them GitHub has nothing to wait for and merges immediately, so opting in on an unprotected
+branch makes things worse rather than better. Do not require a check whose workflow is
+path-filtered (`render-readme`): on a pull request that does not match the filter it never
+reports, and the pull request waits for ever.
+
 ## T1 — green CI plus a deliberate read
 
 New exported function, new argument with a safe default, internal logic changes, new tests for

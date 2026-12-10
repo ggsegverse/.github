@@ -61,7 +61,7 @@ jobs:
 
       # main is protected (PR + signed commits). create-pull-request commits via
       # the API, so the commit is GitHub-signed; ggseg-bot is a ruleset bypass
-      # actor (bypass_mode: pull_request) so it can merge without a human review.
+      # actor (bypass_mode: always) so it can merge without a human review.
       - name: Open dev-version-bump PR
         id: cpr
         if: steps.version.outputs.is_release == 'true'

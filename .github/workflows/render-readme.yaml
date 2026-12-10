@@ -69,7 +69,7 @@ jobs:
       # main is protected (PR + signed commits), so the rendered README cannot be
       # pushed to it directly. create-pull-request commits via the API, so the
       # commit is GitHub-signed; ggseg-bot is a ruleset bypass actor
-      # (bypass_mode: pull_request) so it can merge without a human review.
+      # (bypass_mode: always) so it can merge without a human review.
       # This mirrors the update-codemeta reusable workflow.
       - name: Open README PR
         id: cpr

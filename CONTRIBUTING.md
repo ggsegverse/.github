@@ -57,6 +57,34 @@ Reach out via [Discussions](https://github.com/orgs/ggseg/discussions) to coordi
 - Use roxygen2 for documentation
 - Write tests using testthat
 
+#### Versions and NEWS
+
+A dev version bump and a `NEWS.md` entry record a change **a user can
+observe**. They are not a changelog of work done.
+
+Bump the version and add a NEWS bullet when the change alters what the
+package does:
+
+- new, renamed, deprecated or removed functions or arguments
+- changed defaults, return values, classes or printed output
+- changed messages, warnings or errors a user can see
+- bug fixes to released behaviour
+- changed data shipped with the package
+- a raised dependency floor, since it changes what installs
+
+Do **neither** when the change cannot show up in a user's session:
+
+- comments, including lint and coverage directives
+- tests, fixtures and snapshots
+- CI workflows, `.Rbuildignore`, `Config/` entries
+- roxygen regeneration with no text change
+- refactors that keep behaviour identical
+
+The version string is r-universe's cache key, so a bump with nothing behind
+it republishes for no reason, and a NEWS file padded with invisible work is
+harder to read for the changes that matter. When in doubt, ask whether
+someone upgrading would notice; if they would not, leave both alone.
+
 #### Pull Requests
 
 - Use a clear, descriptive title

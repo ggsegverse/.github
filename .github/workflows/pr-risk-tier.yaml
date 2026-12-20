@@ -189,16 +189,24 @@ jobs:
 
       - name: Gate on tier obligations
         env:
-          GH_TOKEN: ${{ steps.bot.outputs.token }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
           TIER: ${{ steps.classify.outputs.tier }}
           REVDEP_GREEN: ${{ steps.revdep.outputs.green }}
           REQUIRE_REVDEP: ${{ inputs.require-revdep }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          # Read from the event payload, not the API. Both were fetched with
+          # `gh api` until a decode error ("invalid character 'S' looking for
+          # beginning of value") began failing the gate on T2 pull requests
+          # whose obligations were met. The payload already carries them, so
+          # the calls bought nothing but a way to fail.
+          #
+          # Both arrive as environment variables rather than `${{ }}` inside
+          # `run:`. A pull request body is attacker-controlled text; expanding
+          # it into the script would be a shell injection.
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
           set -eu
-          if gh api "repos/$REPO/issues/$PR/labels" -q '.[].name' | grep -qx 'risk-override'; then
+          if printf '%s' "$PR_LABELS" | grep -qF '"risk-override"'; then
             echo "::warning::risk-override label present; skipping tier obligations."
             exit 0
           fi
@@ -206,7 +214,7 @@ jobs:
           # output means "not applicable" rather than "not green".
           green=${REVDEP_GREEN:-1}
           [ "$REQUIRE_REVDEP" = "true" ] || green=1
-          gh api "repos/$REPO/pulls/$PR" -q '.body // ""' > body.txt
+          printf '%s' "$PR_BODY" > body.txt
           sh .ggseg-policy/bin/check-tier-obligations.sh body.txt "$TIER" "$green" "$HEAD_REF"
 
       - name: Expire the merge flag on a new push

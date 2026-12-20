@@ -59,8 +59,8 @@ Reach out via [Discussions](https://github.com/orgs/ggseg/discussions) to coordi
 
 #### Versions and NEWS
 
-A dev version bump and a `NEWS.md` entry record a change **a user can
-observe**. They are not a changelog of work done.
+A dev version bump and a `NEWS.md` entry record a change to **how the
+package's functions behave**. They are not a changelog of work done.
 
 Bump the version and add a NEWS bullet when the change alters what the
 package does:
@@ -77,13 +77,22 @@ Do **neither** when the change cannot show up in a user's session:
 - comments, including lint and coverage directives
 - tests, fixtures and snapshots
 - CI workflows, `.Rbuildignore`, `Config/` entries
+- documentation: rewording, clarifying, fixing an example, a cross-reference
+  or a vignette. This holds even when the old text was wrong -- a reader was
+  misled, but no function changed, and the correction belongs in the commit
+  message where someone looking for it will be
 - roxygen regeneration with no text change
 - refactors that keep behaviour identical
 
 The version string is r-universe's cache key, so a bump with nothing behind
 it republishes for no reason, and a NEWS file padded with invisible work is
 harder to read for the changes that matter. When in doubt, ask whether
-someone upgrading would notice; if they would not, leave both alone.
+someone's *code* would behave differently after upgrading; if only their
+reading experience changes, leave both alone.
+
+The boundary runs between documentation and output. Rewriting the text that
+describes `f()` is documentation. Changing the message `f()` prints is
+behaviour, and belongs in NEWS.
 
 #### Pull Requests
 

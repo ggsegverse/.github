@@ -1,0 +1,100 @@
+# Reusable: export the package's ggseg atlases to the parquet tables that
+# ggsegpy reads, and attach them to the GitHub release that triggered the run.
+#
+# The format is owned by ggsegverse/ggsegpy-data (scripts/export_fun.R); this
+# workflow only runs that exporter inside the atlas package's own CI. A schema
+# change in ggseg.formats then fails the atlas package's release, where its
+# maintainer sees it, rather than a scheduled job in a repo nobody watches.
+# ggsegpy's registry indexes the assets from here.
+#
+# Triggers (release / workflow_dispatch) live in each package's caller stub.
+on:
+  workflow_call:
+    inputs:
+      extra-repositories:
+        description: >
+          Extra CRAN-like repositories prepended to `repos` before dependency resolution,
+          e.g. `https://ggsegverse.r-universe.dev`. Empty by default, so resolution is
+          CRAN/RSPM only. Set it only while a DESCRIPTION floor names an unreleased
+          sibling, and clear it before CRAN submission — otherwise CI resolves dev
+          siblings and genuine CRAN-compatibility breakage goes unnoticed.
+        type: string
+        default: ""
+      release-tag:
+        description: >
+          Release to attach the files to. Empty uses the release that triggered the
+          run, or on a manual run the latest release.
+        type: string
+        default: ""
+
+name: export-python-atlas (reusable)
+
+permissions:
+  contents: write
+
+jobs:
+  export-python-atlas:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          extra-repositories: ${{ inputs.extra-repositories }}
+          use-public-rspm: true
+
+      - name: Install Linux system dependencies
+        # sf, which the exporter uses to write the 2D geometry as WKT.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgdal-dev libproj-dev libgeos-dev libudunits2-dev
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          dependencies: '"hard"'
+          extra-packages: |
+            any::arrow
+            any::sf
+            any::jsonlite
+            local::.
+
+      - name: Fetch the exporter from ggsegpy-data
+        run: |
+          mkdir -p "$RUNNER_TEMP/exporter"
+          for f in export_fun.R export_atlas.R; do
+            curl -fsSL "https://raw.githubusercontent.com/ggsegverse/ggsegpy-data/main/scripts/$f" \
+              -o "$RUNNER_TEMP/exporter/$f"
+          done
+
+      - name: Export every atlas the package exports
+        id: export
+        run: |
+          pkg=$(grep -m1 '^Package:' DESCRIPTION | sed -E 's/^Package:[[:space:]]*//')
+          echo "pkg=$pkg" >> "$GITHUB_OUTPUT"
+          Rscript "$RUNNER_TEMP/exporter/export_atlas.R" "$pkg"
+          if ! ls "exports/$pkg"/*_meta.json >/dev/null 2>&1; then
+            echo "::error::$pkg exports no ggseg_atlas object, so there is nothing to attach."
+            exit 1
+          fi
+          ls -l "exports/$pkg"
+
+      - name: Attach the export to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PKG: ${{ steps.export.outputs.pkg }}
+          TAG: ${{ inputs.release-tag || github.event.release.tag_name }}
+        run: |
+          tag="$TAG"
+          if [ -z "$tag" ]; then
+            tag=$(gh release list --limit 1 --json tagName -q '.[0].tagName')
+          fi
+          if [ -z "$tag" ]; then
+            echo "::error::No release to attach the export to; publish one first."
+            exit 1
+          fi
+          gh release upload "$tag" exports/"$PKG"/* --clobber
+          echo "Attached the export to release $tag"

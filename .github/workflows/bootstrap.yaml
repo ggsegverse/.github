@@ -1,0 +1,125 @@
+# Reusable: turn on the repository settings a GitHub template cannot carry.
+#
+# Creating a repository from a template copies files, never settings. A
+# package made from ggseg-atlas-template therefore builds its pkgdown site and
+# pushes it to gh-pages on the first run, but GitHub Pages itself is still
+# off, so nothing is served; and the About box has no website, description or
+# topics. This fills both in.
+#
+# Every step is idempotent and none of them fail the job: a repository that is
+# already set up, or an App that has not been granted the rights below, gets a
+# warning rather than a red tick. Bootstrap must never be the reason a new
+# atlas package looks broken.
+#
+# GITHUB_TOKEN cannot do this. A workflow's `permissions:` block has no
+# `administration` scope, so repository metadata is out of its reach entirely.
+# The ggseg-bot App is used instead, as in update-codemeta and render-readme.
+# It needs two permissions beyond what those two jobs use:
+#   * Administration: write  — for the About box (homepage, description)
+#   * Pages: write           — to create the Pages site
+# Without them the API returns 403 and the steps say exactly that.
+
+name: bootstrap (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      pages-branch:
+        description: Branch the pkgdown site is deployed to.
+        type: string
+        default: gh-pages
+      topics:
+        description: >
+          Comma-separated repository topics. Empty leaves existing topics
+          alone; topics are replaced wholesale when set.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Mint ggseg-bot token
+        id: bot
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.GGSEG_BOT_APP_ID }}
+          private-key: ${{ secrets.GGSEG_BOT_PRIVATE_KEY }}
+
+      - name: Serve the pkgdown site from GitHub Pages
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ inputs.pages-branch }}
+        run: |
+          set -u  # steps already run under bash -eo pipefail
+          if gh api "repos/$REPO/pages" >/dev/null 2>&1; then
+            echo "Pages is already enabled; leaving it alone."
+            exit 0
+          fi
+          if ! gh api "repos/$REPO/branches/$BRANCH" >/dev/null 2>&1; then
+            echo "::notice::No $BRANCH branch yet, so there is nothing to serve."
+            echo "Pages will be enabled the next time this runs, once pkgdown has deployed."
+            exit 0
+          fi
+          body=$(printf '{"source":{"branch":"%s","path":"/"}}' "$BRANCH")
+          if printf '%s' "$body" | gh api -X POST "repos/$REPO/pages" --input - >/dev/null 2>&1; then
+            echo "Enabled Pages, serving $BRANCH."
+          else
+            echo "::warning::Could not enable Pages. Grant the ggseg-bot App 'Pages: write', or enable it under Settings > Pages (source: $BRANCH, / root)."
+          fi
+
+      - name: Fill in the About box
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          REPO: ${{ github.repository }}
+          TOPICS: ${{ inputs.topics }}
+        run: |
+          set -u  # steps already run under bash -eo pipefail
+          owner=${REPO%%/*}
+          name=${REPO##*/}
+          homepage="https://${owner}.github.io/${name}/"
+
+          # DESCRIPTION's Title, with continuation lines folded into one.
+          # Guarded: a failing substitution would abort the step under -e.
+          title=""
+          if [ -f DESCRIPTION ]; then
+          title=$(awk '
+            /^Title:/ { sub(/^Title:[ \t]*/, ""); buf = $0; found = 1; next }
+            found && /^[ \t]+/ { sub(/^[ \t]+/, " "); buf = buf $0; next }
+            found { exit }
+            END { if (found) print buf }
+          ' DESCRIPTION || true)
+          fi
+
+          if [ -n "$title" ]; then
+            jq -n --arg h "$homepage" --arg d "$title" '{homepage:$h, description:$d}'
+          else
+            jq -n --arg h "$homepage" '{homepage:$h}'
+          fi > about.json
+
+          if gh api -X PATCH "repos/$REPO" --input about.json >/dev/null 2>&1; then
+            echo "About box now points at $homepage"
+            if [ -n "$title" ]; then
+              echo "Description set from DESCRIPTION: $title"
+            fi
+          else
+            echo "::warning::Could not set the About box. Grant the ggseg-bot App 'Administration: write', or set the website and description by hand."
+          fi
+
+          if [ -n "$TOPICS" ]; then
+            printf '%s' "$TOPICS" |
+              jq -R 'split(",") | map(ascii_downcase | gsub("^\\s+|\\s+$";"")) | map(select(length > 0)) | {names: .}' > topics.json
+            if gh api -X PUT "repos/$REPO/topics" --input topics.json >/dev/null 2>&1; then
+              echo "Topics set to: $TOPICS"
+            else
+              echo "::warning::Could not set topics. Grant the ggseg-bot App 'Administration: write'."
+            fi
+          fi

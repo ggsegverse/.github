@@ -328,7 +328,8 @@ jobs:
       - name: Check tarball size against the CRAN limit
         run: |
           set -euo pipefail
-          tarball=$(ls -1 ./*.tar.gz | head -n1)
+          set -- ./*.tar.gz
+          tarball=$1
           bytes=$(stat -c%s "$tarball")
           limit=$(( ${{ inputs.max-tarball-mb }} * 1000000 ))
           human() { awk -v b="$1" 'BEGIN { printf "%.2f MB", b / 1000000 }'; }
@@ -350,10 +351,13 @@ jobs:
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           # Size column differs between GNU tar ($3) and BSD tar ($5), so take
           # the first wholly-numeric field from position 3 on.
+          # No `head` in this pipeline: it exits early, the upstream awk takes
+          # SIGPIPE, and `pipefail` turns that into a failed step (exit 141).
           tar tzvf "$tarball" \
             | awk '{ for (i = 3; i <= NF; i++) if ($i ~ /^[0-9]+$/) { print $i, $NF; break } }' \
-            | sort -rn | awk '{ printf "%8.1f KB  %s\n", $1 / 1024, $2 }' \
-            | head -10 >> "$GITHUB_STEP_SUMMARY"
+            | sort -rn \
+            | awk 'NR <= 10 { printf "%8.1f KB  %s\n", $1 / 1024, $2 }' \
+              >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           echo "</details>" >> "$GITHUB_STEP_SUMMARY"
 

@@ -64,7 +64,7 @@ jobs:
       - name: Fetch the exporter from ggsegpy-data
         run: |
           mkdir -p "$RUNNER_TEMP/exporter"
-          for f in export_fun.R export_atlas.R; do
+          for f in export_fun.R export_atlas.R check_export.py; do
             curl -fsSL "https://raw.githubusercontent.com/ggsegverse/ggsegpy-data/main/scripts/$f" \
               -o "$RUNNER_TEMP/exporter/$f"
           done
@@ -80,6 +80,11 @@ jobs:
             exit 1
           fi
           ls -l "exports/$pkg"
+
+      - name: Validate the export against the format contract
+        run: |
+          pip install pyarrow
+          python3 "$RUNNER_TEMP/exporter/check_export.py" "exports/${{ steps.export.outputs.pkg }}"
 
       - name: Attach the export to the release
         env:

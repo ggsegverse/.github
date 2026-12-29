@@ -48,7 +48,7 @@ jobs:
           use-public-rspm: true
 
       - name: Install Linux system dependencies
-        # sf, which the exporter uses to write the 2D geometry as WKT.
+        # sf, which the exporter uses to write the 2D geometry as WKB.
         run: |
           sudo apt-get update
           sudo apt-get install -y libgdal-dev libproj-dev libgeos-dev libudunits2-dev
@@ -59,7 +59,6 @@ jobs:
           extra-packages: |
             any::arrow
             any::sf
-            any::jsonlite
             local::.
 
       - name: Fetch the exporter from ggsegpy-data

@@ -37,3 +37,6 @@ jobs:
 
       - name: should-auto-merge
         run: sh bin/test-should-auto-merge.sh
+
+      - name: codemeta-from-pyproject
+        run: sh bin/test-codemeta-from-pyproject.sh

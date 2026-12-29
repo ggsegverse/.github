@@ -15,6 +15,13 @@ on:
         required: false
         type: string
         default: "any::codemetar, local::."
+      language:
+        description: >
+          "r" derives codemeta.json from DESCRIPTION with codemetar; "python"
+          derives it from pyproject.toml with bin/codemeta-from-pyproject.py
+          in this repository.
+        type: string
+        default: "r"
 
 name: update-codemeta (reusable)
 
@@ -46,17 +53,32 @@ jobs:
           token: ${{ steps.bot.outputs.token }}
 
       - uses: r-lib/actions/setup-r@v2
+        if: inputs.language == 'r'
         with:
           extra-repositories: ${{ inputs.extra-repositories }}
           use-public-rspm: true
 
       - uses: r-lib/actions/setup-r-dependencies@v2
+        if: inputs.language == 'r'
         with:
           extra-packages: ${{ inputs.extra-packages }}
 
       - name: Update codemeta.json
+        if: inputs.language == 'r'
         run: codemetar::write_codemeta()
         shell: Rscript {0}
+
+      - uses: actions/checkout@v6
+        if: inputs.language == 'python'
+        with:
+          repository: ggsegverse/.github
+          path: .ggseg-ci
+
+      - name: Update codemeta.json from pyproject.toml
+        if: inputs.language == 'python'
+        run: |
+          python3 .ggseg-ci/bin/codemeta-from-pyproject.py > codemeta.json
+          rm -rf .ggseg-ci
 
       # codemeta.json is derived from DESCRIPTION, so a PR for it carries no
       # reviewable decision -- it was opened and auto-merged in the same run,

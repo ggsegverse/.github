@@ -76,7 +76,7 @@ jobs:
           pkg=$(grep -m1 '^Package:' DESCRIPTION | sed -E 's/^Package:[[:space:]]*//')
           echo "pkg=$pkg" >> "$GITHUB_OUTPUT"
           Rscript "$RUNNER_TEMP/exporter/export_atlas.R" "$pkg"
-          if ! ls "exports/$pkg"/*_meta.json >/dev/null 2>&1; then
+          if ! ls "exports/$pkg"/*.parquet >/dev/null 2>&1; then
             echo "::error::$pkg exports no ggseg_atlas object, so there is nothing to attach."
             exit 1
           fi

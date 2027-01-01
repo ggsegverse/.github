@@ -3,9 +3,12 @@
 # Every package's own R CMD check proves that package works alone. Nothing
 # proved that the suite still works together, so a change could break 2D
 # rendering with every gate green. This installs ggseg.formats, ggseg, ggseg3d,
-# ggseg.extra and ggsegverse in dependency order and runs
+# ggseg.schematics, ggseg.extra and ggsegverse in dependency order and runs
 # bin/ecosystem-smoke.R, which renders one atlas through both backends and
-# asserts they paint the same number of distinct colours.
+# asserts they paint the same number of distinct colours, and checks the
+# schematic templates' geometry with ggseg.extra's checker -- the drawings and
+# the checker that validates them live in different packages, so neither can
+# gate that on its own.
 #
 # The caller is checked out at its pull-request ref; every other package comes
 # from main. So whichever repo calls this, the suite is built around *that*
@@ -68,6 +71,13 @@ jobs:
           ref: ${{ github.repository == 'ggsegverse/ggseg3d' && (github.event.pull_request.head.sha || github.sha) || 'main' }}
           path: ggseg3d
 
+      - name: Check out ggseg.schematics
+        uses: actions/checkout@v6
+        with:
+          repository: ggsegverse/ggseg.schematics
+          ref: ${{ github.repository == 'ggsegverse/ggseg.schematics' && (github.event.pull_request.head.sha || github.sha) || 'main' }}
+          path: ggseg.schematics
+
       - name: Check out ggseg.extra
         uses: actions/checkout@v6
         with:
@@ -110,7 +120,7 @@ jobs:
 
       - name: Install the suite in dependency order
         run: |
-          for (pkg in c("ggseg.formats", "ggseg", "ggseg3d", "ggseg.extra", "ggsegverse")) {
+          for (pkg in c("ggseg.formats", "ggseg", "ggseg3d", "ggseg.schematics", "ggseg.extra", "ggsegverse")) {
             pak::local_install_deps(pkg, dependencies = TRUE)
             pak::local_install(pkg)
           }
@@ -143,6 +153,7 @@ jobs:
           suppressPackageStartupMessages({
             library(ggseg.formats)
             library(ggseg.extra)
+            library(ggseg.schematics)
             library(ggseg)
             library(ggseg3d)
             library(ggplot2)
@@ -227,6 +238,35 @@ jobs:
             fail("ggseg3d() painted", drawn_3d, "colours; the atlas has regions")
           }
           report("ggseg3d:", length(widget$x$meshes), "meshes,", drawn_3d, "distinct colours")
+
+          # ggseg.schematics draws the templates and ggseg.extra checks them, so
+          # neither package can catch a template that breaks the drawing contract
+          # on its own. This is the only place both halves are present at once.
+          #
+          # It is not a restatement of schematics' own tests. Those read the SVGs;
+          # this asserts the geometry: every path listed in regions.csv and the
+          # other way round, attributes agreeing with the tables, no overlap
+          # between coloured parts and no slivers where the parts of one
+          # structure meet. A template set has shipped with 141 overlaps in it,
+          # passing every check either package runs alone.
+          templates <- system.file("templates", package = "ggseg.schematics")
+          if (!nzchar(templates)) {
+            fail("ggseg.schematics ships no templates/ directory")
+          }
+          geometry <- check_schematic_templates(templates)$geometry
+          if (nrow(geometry) > 0L) {
+            report("first problems:")
+            print(utils::head(geometry, 10L))
+            fail(
+              "check_schematic_templates() found", nrow(geometry),
+              "geometry problem(s) in the shipped templates"
+            )
+          }
+          report(
+            "ggseg.schematics:",
+            nrow(schematic_drawings()),
+            "drawings, no geometry problems"
+          )
 
           # The invariant worth gating. Both renderers resolve colour through
           # ggseg.formats::atlas_plot_palette(), so for one atlas they must paint the

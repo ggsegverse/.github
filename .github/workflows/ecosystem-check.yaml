@@ -253,7 +253,24 @@ jobs:
           if (!nzchar(templates)) {
             fail("ggseg.schematics ships no templates/ directory")
           }
-          geometry <- check_schematic_templates(templates)$geometry
+          # The checker arrives with ggsegverse/ggseg.extra#542. Every repo
+          # but ggseg.extra takes ggseg.extra from main, so until that lands
+          # this has to say it is not gating rather than die on a function
+          # that is not there yet.
+          has_checker <- "check_schematic_templates" %in%
+            getNamespaceExports("ggseg.extra")
+          if (!has_checker) {
+            report(
+              "SKIP: ggseg.extra on main has no check_schematic_templates()",
+              "yet, so the schematic templates are not gated here. This stops",
+              "skipping once ggsegverse/ggseg.extra#542 merges."
+            )
+          }
+          geometry <- if (has_checker) {
+            check_schematic_templates(templates)$geometry
+          } else {
+            data.frame()
+          }
           if (nrow(geometry) > 0L) {
             report("first problems:")
             print(utils::head(geometry, 10L))
